@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "agri-ripen",
+    "qas": "agri-ripen"
+  }
+}

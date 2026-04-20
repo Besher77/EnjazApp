@@ -1,0 +1,75 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function currentUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && currentUserData().role == 'admin';
+    }
+
+    function isTeacher() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && currentUserData().role == 'teacher';
+    }
+
+    function teacherClassId() {
+      return currentUserData().classId;
+    }
+
+    /// ملف الطالب المقصود (لقراءة الإنجازات من قبل المعلم)
+    function userData(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    match /classes/{classId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /users/{userId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == userId
+        || isAdmin()
+        || (isTeacher()
+            && resource.data.role == 'student'
+            && resource.data.classId == teacherClassId()
+            && teacherClassId() != null)
+      );
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasAll([
+          'email', 'fullName', 'role', 'dateOfBirthIso', 'createdAt'
+        ]);
+      allow update: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow delete: if isAdmin();
+
+      match /achievements/{achId} {
+        allow read: if isSignedIn() && (
+          request.auth.uid == userId
+          || isAdmin()
+          || (isTeacher()
+              && teacherClassId() != null
+              && userData(userId).role == 'student'
+              && userData(userId).classId == teacherClassId())
+        );
+        allow create: if isSignedIn() && (request.auth.uid == userId || isAdmin())
+          && request.resource.data.userId == userId
+          && request.resource.data.keys().hasAll([
+            'userId', 'title', 'description', 'type', 'level', 'date', 'attachments'
+          ]);
+        allow update, delete: if isSignedIn()
+          && (request.auth.uid == userId || isAdmin());
+      }
+    }
+  }
+}
